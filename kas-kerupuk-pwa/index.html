@@ -1972,6 +1972,7 @@ function more(){
    <button class="btn" data-v="products">${ic('box',18)} Produk &amp; Stok</button>
 <button class="btn" data-v="analysis">${ic('fac',18)} Analisis Produksi</button>
 <button class="btn" data-v="akuntansi">${ic('book',18)} Laporan Usaha</button>
+<button class="btn" data-v="plts">☀️ Monitoring PLTS</button>
   </div>
   <h2>Pengaturan</h2>
   <div class="card">
@@ -1988,6 +1989,253 @@ function more(){
     <div class="row"><div><b>4. Keuangan</b><div class="sub">Biaya, modal, pinjaman, penerimaan lain</div></div><b>Kas</b></div>
     <div class="row"><div><b>5. Laporan</b><div class="sub">Membaca data aktivitas sebelumnya</div></div><b>Otomatis</b></div>
   </div>`;
+}
+
+/* ==========================================
+   OLIKANS — SIMULASI MONITORING PLTS
+   Prototype sementara, belum terhubung hardware
+========================================== */
+
+let PLTS_SIM = {
+  pvPowerKw: 2.4
+};
+
+function pltsMonitoring(){
+
+  if(isCust()){
+    return `
+      <h1>Akses Terbatas</h1>
+      <div class="notice">
+        Monitoring PLTS hanya tersedia untuk Owner.
+      </div>
+    `;
+  }
+
+  const D = productionMetrics();
+
+  const valid = D.filter(x =>
+    x.energy > 0 &&
+    x.duration > 0 &&
+    x.output > 0
+  );
+
+  const batch = valid.length
+    ? valid[valid.length-1]
+    : null;
+
+  if(!batch){
+    return `
+      <h1>Monitoring PLTS Olikans</h1>
+      <div class="notice">
+        MODE SIMULASI — Belum tersedia data energi
+        dan durasi produksi untuk menghitung kebutuhan listrik.
+      </div>
+    `;
+  }
+
+  const pvPower = Number(PLTS_SIM.pvPowerKw);
+  const hours = batch.duration / 60;
+
+  // Estimasi energi PLTS selama proses produksi
+  const pvEnergy = pvPower * hours;
+
+  // Energi listrik yang digunakan proses produksi
+  const loadEnergy = batch.energy;
+
+  // Model pembagian energi sederhana tanpa baterai
+  const pvUsed = Math.min(pvEnergy,loadEnergy);
+  const gridEnergy = Math.max(loadEnergy-pvUsed,0);
+  const surplus = Math.max(pvEnergy-loadEnergy,0);
+
+  const contribution = loadEnergy > 0
+    ? (pvUsed/loadEnergy)*100
+    : 0;
+
+  const coverage = Math.min(contribution,100);
+
+  return `
+    <div class="tech-analysis">
+
+      <h1>Monitoring PLTS Olikans</h1>
+
+      <div class="notice">
+        <b>MODE SIMULASI</b><br>
+        Seluruh nilai keluaran PLTS pada halaman ini
+        merupakan data ilustrasi dan belum berasal
+        dari inverter atau energy meter.
+      </div>
+
+      <!-- PARAMETER SIMULASI -->
+      <div class="sec-head">
+        <h2>Parameter Simulasi</h2>
+      </div>
+
+      <div class="card">
+        <label for="plts-sim-power">
+          Daya keluaran rata-rata PLTS (kW)
+        </label>
+
+        <input
+          id="plts-sim-power"
+          type="number"
+          min="0"
+          max="100"
+          step="0.1"
+          value="${pvPower}"
+        >
+
+        <div class="sub" style="margin-top:7px">
+          Ubah nilai daya untuk melihat perubahan
+          estimasi kontribusi PLTS terhadap produksi.
+        </div>
+
+        <button class="btn" data-plts-update>
+          Hitung Ulang Simulasi
+        </button>
+      </div>
+
+      <!-- INDIKATOR PLTS -->
+      <div class="sec-head">
+        <h2>Indikator Energi</h2>
+      </div>
+
+      <div class="kpis">
+
+        <div class="kpi">
+          <div class="lbl">Daya PLTS</div>
+          <div class="val">
+            ${pvPower.toFixed(2)}
+          </div>
+          <div class="note">kW — simulasi</div>
+        </div>
+
+        <div class="kpi">
+          <div class="lbl">Energi PLTS</div>
+          <div class="val">
+            ${pvEnergy.toFixed(2)}
+          </div>
+          <div class="note">kWh — estimasi selama batch</div>
+        </div>
+
+        <div class="kpi">
+          <div class="lbl">Energi Produksi</div>
+          <div class="val">
+            ${loadEnergy.toFixed(2)}
+          </div>
+          <div class="note">kWh — data batch tercatat</div>
+        </div>
+
+        <div class="kpi">
+          <div class="lbl">Kontribusi PLTS</div>
+          <div class="val">
+            ${contribution.toFixed(1)}%
+          </div>
+          <div class="note">Estimasi cakupan kebutuhan energi</div>
+        </div>
+
+      </div>
+
+      <!-- NERACA ENERGI -->
+      <div class="sec-head">
+        <h2>Analisis Neraca Energi</h2>
+      </div>
+
+      <div class="card">
+
+        <b>Batch B${batch.no} — ${batch.date}</b>
+
+        <div class="row">
+          <span>Durasi produksi</span>
+          <b>${hours.toFixed(2)} jam</b>
+        </div>
+
+        <div class="row">
+          <span>Energi dari PLTS yang tersedia</span>
+          <b>${pvEnergy.toFixed(2)} kWh</b>
+        </div>
+
+        <div class="row">
+          <span>Energi PLTS yang digunakan</span>
+          <b>${pvUsed.toFixed(2)} kWh</b>
+        </div>
+
+        <div class="row">
+          <span>Estimasi energi dari sumber lain</span>
+          <b>${gridEnergy.toFixed(2)} kWh</b>
+        </div>
+
+        <div class="row">
+          <span>Potensi energi surplus</span>
+          <b>${surplus.toFixed(2)} kWh</b>
+        </div>
+
+        <div style="margin-top:16px">
+          <div class="row">
+            <b>Cakupan kebutuhan oleh PLTS</b>
+            <b>${coverage.toFixed(1)}%</b>
+          </div>
+
+          <div style="
+            height:13px;
+            background:var(--line);
+            border-radius:99px;
+            overflow:hidden;
+            margin-top:8px
+          ">
+            <div style="
+              height:100%;
+              width:${coverage}%;
+              background:var(--sea);
+              border-radius:99px
+            "></div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- DASAR PERHITUNGAN -->
+      <div class="sec-head">
+        <h2>Dasar Perhitungan</h2>
+      </div>
+
+      <div class="card">
+
+        <div class="row">
+          <span>Energi PLTS</span>
+          <b>P × t</b>
+        </div>
+
+        <div class="row">
+          <span>Kontribusi PLTS</span>
+          <b>(E PLTS terpakai / E beban) × 100%</b>
+        </div>
+
+        <div class="row">
+          <span>Energi sumber lain</span>
+          <b>E beban − E PLTS terpakai</b>
+        </div>
+
+        <div class="sub" style="margin-top:10px">
+          Perhitungan mengasumsikan daya PLTS konstan
+          selama batch produksi dan energi yang tersedia
+          dapat langsung digunakan oleh beban.
+          Model belum memperhitungkan baterai, perubahan
+          intensitas matahari, pembatasan inverter,
+          maupun aliran ekspor ke jaringan.
+        </div>
+
+      </div>
+
+      <div class="notice">
+        <b>Catatan pengembangan</b><br>
+        Nilai daya PLTS nantinya dapat diganti dengan
+        pembacaan aktual dari inverter atau energy meter.
+        Perhitungan neraca energi juga perlu disesuaikan
+        dengan konfigurasi PLTS yang sebenarnya.
+      </div>
+
+    </div>
+  `;
 }
 
 /* ===================== PRODUKSI ===================== */
@@ -2818,6 +3066,300 @@ function technicalChart(data,key,unit){
   `;
 
 }
+
+/* ============================================================
+   GRAFIK PERBANDINGAN ENERGI ANTAR-BATCH
+   ============================================================ */
+
+function energyBatchComparison(data){
+
+  const valid=data
+    .filter(x=>
+      x.energy>0 &&
+      x.output>0 &&
+      x.specificEnergy!==null
+    )
+    .slice()
+    .sort((a,b)=>a.no-b.no);
+
+  if(!valid.length){
+    return `
+      <div class="tech-empty">
+        Belum ada data energi aktual.
+        Catat konsumsi energi pada batch produksi
+        untuk mulai membandingkan SEC.
+      </div>
+    `;
+  }
+
+  const maxValue=Math.max(
+    ...valid.map(x=>x.specificEnergy)
+  );
+
+  const highest=valid.reduce(
+    (a,b)=>
+      a.specificEnergy>b.specificEnergy?a:b
+  );
+
+  const lowest=valid.reduce(
+    (a,b)=>
+      a.specificEnergy<b.specificEnergy?a:b
+  );
+
+  return `
+    <div style="display:grid;gap:16px">
+
+      ${valid.map(x=>{
+
+        const width=maxValue>0
+          ?x.specificEnergy/maxValue*100
+          :0;
+
+        return `
+          <div>
+            <div class="row"
+              style="justify-content:space-between">
+              <b>
+                Batch B${x.no}
+              </b>
+              <b>
+                ${x.specificEnergy.toFixed(3)} kWh/kg
+              </b>
+            </div>
+
+            <div style="
+              height:12px;
+              background:var(--line);
+              border-radius:20px;
+              overflow:hidden;
+              margin-top:7px
+            ">
+              <div style="
+                width:${width}%;
+                height:100%;
+                background:var(--sea);
+                border-radius:20px
+              "></div>
+            </div>
+
+            <div class="sub">
+              ${esc(x.date)}
+              · Energi ${x.energy.toFixed(2)} kWh
+              · Hasil ${x.output.toFixed(2)} kg
+            </div>
+          </div>
+        `;
+      }).join('')}
+
+      
+${valid.length >= 2 ? `
+  <div class="notice">
+    <b>Ringkasan perbandingan</b>
+    <div class="row">
+      <span>SEC tertinggi</span>
+      <b>B${highest.no} — ${highest.specificEnergy.toFixed(3)} kWh/kg</b>
+    </div>
+    <div class="row">
+      <span>SEC terendah</span>
+      <b>B${lowest.no} — ${lowest.specificEnergy.toFixed(3)} kWh/kg</b>
+    </div>
+    <div class="sub">
+      Jumlah batch dengan data energi valid: ${valid.length}
+    </div>
+  </div>
+` : `
+  <div class="notice">
+    <b>Data energi tersedia: ${valid.length} batch</b>
+    <div class="sub">
+      Nilai SEC B${valid[0].no} adalah
+      ${valid[0].specificEnergy.toFixed(3)} kWh/kg.
+      Minimal dua batch diperlukan untuk membandingkan
+      SEC tertinggi dan terendah.
+    </div>
+  </div>
+`}
+
+        <div class="row">
+          <span>SEC terendah</span>
+          <b>
+            B${lowest.no} —
+            ${lowest.specificEnergy.toFixed(3)} kWh/kg
+          </b>
+        </div>
+        <div class="sub">
+          Jumlah batch dengan data energi valid:
+          ${valid.length}
+        </div>
+      </div>
+
+      <div class="sub">
+        SEC lebih tinggi menunjukkan kebutuhan energi
+        listrik per kilogram produk yang lebih besar.
+        Perbandingan efisiensi perlu mempertimbangkan
+        kondisi dan tahapan proses produksi.
+      </div>
+
+    </div>
+  `;
+}
+
+
+function energyEvaluation(data){
+  const valid = data
+    .filter(x =>
+      x.energy > 0 &&
+      x.output > 0 &&
+      x.specificEnergy !== null
+    )
+    .sort((a,b) => a.no - b.no);
+
+  if(valid.length < 2){
+    return `
+      <div class="notice">
+        <b>Evaluasi SEC belum tersedia</b>
+        <div class="sub">
+          Dibutuhkan minimal dua batch dengan data energi
+          dan hasil produksi yang valid untuk melakukan perbandingan.
+        </div>
+      </div>
+    `;
+  }
+
+  const latest = valid[valid.length - 1];
+  const previous = valid[valid.length - 2];
+
+  const change =
+    ((latest.specificEnergy - previous.specificEnergy)
+    / previous.specificEnergy) * 100;
+
+  let title, explanation;
+
+  if(change < 0){
+    title = 'Konsumsi energi spesifik menurun';
+    explanation =
+      `SEC batch terbaru turun ${Math.abs(change).toFixed(2)}% dibanding batch sebelumnya.`;
+  } else if(change > 0){
+    title = 'Konsumsi energi spesifik meningkat';
+    explanation =
+      `SEC batch terbaru naik ${change.toFixed(2)}% dibanding batch sebelumnya.`;
+  } else {
+    title = 'Konsumsi energi spesifik tetap';
+    explanation =
+      'SEC kedua batch memiliki nilai yang sama.';
+  }
+
+  return `
+    <div class="notice">
+      <b>${title}</b>
+      <div class="sub">${explanation}</div>
+      <div class="row">
+        <span>SEC batch sebelumnya (B${previous.no})</span>
+        <b>${previous.specificEnergy.toFixed(3)} kWh/kg</b>
+      </div>
+      <div class="row">
+        <span>SEC batch terbaru (B${latest.no})</span>
+        <b>${latest.specificEnergy.toFixed(3)} kWh/kg</b>
+      </div>
+      <div class="sub">
+        Penurunan SEC menunjukkan kebutuhan energi listrik
+        per kg produk lebih rendah. Interpretasi ini tetap
+        perlu mempertimbangkan kondisi proses dan kualitas produk.
+      </div>
+    </div>
+  `;
+}
+
+
+function energyProductivityAnalysis(data){
+  const valid = data.filter(x =>
+    x.energy > 0 &&
+    x.output > 0 &&
+    x.duration > 0
+  );
+
+  if(!valid.length){
+    return `
+      <div class="notice">
+        Belum tersedia data energi dan durasi produksi yang valid.
+      </div>
+    `;
+  }
+
+  return `
+    <div style="display:grid;gap:14px">
+      ${valid.map(x => {
+        const hours = x.duration / 60;
+        const power = x.energy / hours;
+        const productivity = x.output / hours;
+        const sec = x.energy / x.output;
+        const status = energyEfficiencyStatus(sec);
+        const energyPerHour = power;
+const efficiencyNote =
+  sec > 0
+    ? `Setiap 1 kg produk membutuhkan ${sec.toFixed(3)} kWh energi listrik.`
+    : 'Data energi spesifik belum tersedia.';
+
+        return `
+          <div class="notice">
+            <b>Batch B${x.no} — ${esc(x.date)}</b>
+
+            <div class="row">
+              <span>Durasi operasi</span>
+              <b>${hours.toFixed(2)} jam</b>
+            </div>
+
+            <div class="row">
+              <span>Energi listrik</span>
+              <b>${x.energy.toFixed(2)} kWh</b>
+            </div>
+
+            <div class="row">
+              <span>Daya rata-rata</span>
+              <b>${power.toFixed(2)} kW</b>
+            </div>
+
+            <div class="row">
+              <span>Produktivitas</span>
+              <b>${productivity.toFixed(2)} kg/jam</b>
+            </div>
+
+            <div class="row">
+              <span>Energi spesifik</span>
+              <b>${sec.toFixed(3)} kWh/kg</b>
+            </div>
+
+<div class="sub" style="margin-top:10px">
+  <b>Interpretasi teknis</b>
+  <div>${efficiencyNote}</div>
+  <div>
+    Daya rata-rata menunjukkan laju penggunaan energi,
+    sedangkan SEC menunjukkan kebutuhan energi
+    untuk setiap kilogram produk.
+  </div>
+  <div class="row" style="margin-top:10px">
+  <span>Status konsumsi energi</span>
+  <b>${status.label}</b>
+</div>
+
+<div class="sub">
+  ${status.description}
+</div>
+</div>
+
+          </div>
+        `;
+      }).join('')}
+    </div>
+
+    <div class="sub" style="margin-top:12px">
+      Daya rata-rata dihitung dari energi listrik dibagi
+      durasi operasi. Produktivitas dihitung dari massa
+      produk dibagi durasi operasi. SEC dihitung dari
+      energi listrik dibagi massa produk.
+    </div>
+  `;
+}
+
 /* ============================================================
    HALAMAN ANALISIS PRODUKSI
    ============================================================ */
@@ -2858,14 +3400,6 @@ function productionEvaluation(D){
       'productivity'
     );
 
-  const avgEnergy=
-    metricAverage(
-      reference.filter(
-        x=>x.specificEnergy!==null
-      ),
-      'specificEnergy'
-    );
-
   const avgTemperature=
     metricAverage(
       reference.filter(
@@ -2873,6 +3407,17 @@ function productionEvaluation(D){
       ),
       'temperature'
     );
+
+const avgEnergy=
+  metricAverage(
+    reference.filter(
+      x=>x.specificEnergy!==null &&
+         x.specificEnergy!==undefined &&
+         x.specificEnergy>0
+    ),
+    'specificEnergy'
+  );
+
 
   /* ===============================
      HELPER PERBANDINGAN
@@ -3350,6 +3895,368 @@ function productionEvaluation(D){
   `;
 
 }
+
+function energyEfficiencyStatus(sec){
+  if(sec === null || sec === undefined || sec <= 0){
+    return {
+      label: 'Data belum tersedia',
+      description: 'Energi spesifik belum dapat dievaluasi.'
+    };
+  }
+
+  // Batas awal indikator internal, dapat disesuaikan
+  if(sec <= 0.30){
+    return {
+      label: 'Konsumsi relatif rendah',
+      description: 'Kebutuhan energi per kg produk berada pada kategori rendah berdasarkan indikator internal.'
+    };
+  }
+
+  if(sec <= 0.40){
+    return {
+      label: 'Konsumsi menengah',
+      description: 'Penggunaan energi masih perlu dipantau dan dibandingkan dengan batch berikutnya.'
+    };
+  }
+
+  return {
+    label: 'Konsumsi relatif tinggi',
+    description: 'Kebutuhan energi per kg produk relatif tinggi berdasarkan indikator internal.'
+  };
+}
+
+
+function energyProductivitySECChart(data){
+  const valid = data.filter(x =>
+    x.energy > 0 &&
+    x.output > 0 &&
+    x.duration > 0 &&
+    x.productivity !== null &&
+    x.productivity !== undefined &&
+    x.specificEnergy !== null &&
+    x.specificEnergy !== undefined &&
+    x.productivity > 0 &&
+    x.specificEnergy > 0
+  );
+
+  if(valid.length < 2){
+    return `
+      <div class="notice">
+        <b>Grafik belum tersedia</b>
+        <div class="sub">
+          Dibutuhkan minimal dua batch dengan data energi,
+          output, dan durasi yang valid untuk menganalisis
+          hubungan produktivitas terhadap energi spesifik.
+        </div>
+        <div class="sub">
+          Data energi valid saat ini: ${valid.length} batch.
+        </div>
+      </div>
+    `;
+  }
+
+  const W = 640;
+  const H = 340;
+  const L = 75;
+  const R = 25;
+  const T = 25;
+  const B = 65;
+
+  const plotW = W - L - R;
+  const plotH = H - T - B;
+
+  const xs = valid.map(x => x.productivity);
+  const ys = valid.map(x => x.specificEnergy);
+
+  let minX = Math.min(...xs);
+  let maxX = Math.max(...xs);
+  let minY = Math.min(...ys);
+  let maxY = Math.max(...ys);
+
+  const padX = (maxX - minX) * 0.15 || maxX * 0.15;
+  const padY = (maxY - minY) * 0.15 || maxY * 0.15;
+
+  minX = Math.max(0, minX - padX);
+  maxX += padX;
+  minY = Math.max(0, minY - padY);
+  maxY += padY;
+
+  const xPos = value =>
+    L + ((value - minX) / (maxX - minX)) * plotW;
+
+  const yPos = value =>
+    T + plotH - ((value - minY) / (maxY - minY)) * plotH;
+
+  const ticks = 4;
+
+  const grid = Array.from({length:ticks+1},(_,i)=>{
+    const x = L + (plotW / ticks) * i;
+    const y = T + (plotH / ticks) * i;
+
+    const xv = minX + ((maxX-minX)/ticks)*i;
+    const yv = maxY - ((maxY-minY)/ticks)*i;
+
+    return `
+      <line x1="${L}" y1="${y}" x2="${W-R}" y2="${y}"
+        stroke="currentColor" opacity=".12"/>
+      <text x="${x}" y="${H-B+22}"
+        text-anchor="middle" font-size="11"
+        fill="currentColor">${xv.toFixed(1)}</text>
+      <text x="${L-10}" y="${y+4}"
+        text-anchor="end" font-size="11"
+        fill="currentColor">${yv.toFixed(3)}</text>
+    `;
+  }).join('');
+
+  const points = valid.map(x=>{
+    const cx = xPos(x.productivity);
+    const cy = yPos(x.specificEnergy);
+
+    return `
+      <circle cx="${cx}" cy="${cy}" r="7"
+        fill="#1d8b78" stroke="white" stroke-width="2"/>
+      <text x="${cx+10}" y="${cy-10}"
+        font-size="12" font-weight="bold"
+        fill="currentColor">B${x.no}</text>
+    `;
+  }).join('');
+
+  return `
+    <div style="width:100%;overflow-x:auto">
+      <svg viewBox="0 0 ${W} ${H}"
+        style="width:100%;min-width:320px;height:auto"
+        role="img"
+        aria-label="Grafik hubungan produktivitas dan energi spesifik">
+
+        ${grid}
+
+        <line x1="${L}" y1="${T}"
+          x2="${L}" y2="${T+plotH}"
+          stroke="currentColor" opacity=".6"/>
+
+        <line x1="${L}" y1="${T+plotH}"
+          x2="${W-R}" y2="${T+plotH}"
+          stroke="currentColor" opacity=".6"/>
+
+        ${points}
+
+        <text x="${L+plotW/2}" y="${H-12}"
+          text-anchor="middle" font-size="12"
+          fill="currentColor">
+          Produktivitas (kg/jam)
+        </text>
+
+        <text transform="translate(17 ${T+plotH/2}) rotate(-90)"
+          text-anchor="middle" font-size="12"
+          fill="currentColor">
+          Energi spesifik (kWh/kg)
+        </text>
+      </svg>
+    </div>
+
+    <div class="sub" style="margin-top:10px">
+      Setiap titik merepresentasikan satu batch produksi.
+      Posisi titik menunjukkan hubungan antara produktivitas
+      dan kebutuhan energi listrik per kilogram produk.
+    </div>
+  `;
+}
+
+function energyDurationChart(data){
+  const valid = data.filter(x =>
+    x.energy > 0 &&
+    x.output > 0 &&
+    x.duration > 0
+  );
+
+  if(valid.length < 2){
+    return `
+      <div class="notice">
+        <b>Grafik belum tersedia</b>
+        <div class="sub">
+          Dibutuhkan minimal dua batch dengan data
+          energi dan durasi operasi yang valid.
+        </div>
+        <div class="sub">
+          Data valid saat ini: ${valid.length} batch.
+        </div>
+      </div>
+    `;
+  }
+
+  const W = 640;
+  const H = 330;
+  const L = 75;
+  const R = 25;
+  const T = 25;
+  const B = 65;
+
+  const plotW = W-L-R;
+  const plotH = H-T-B;
+
+  const xs = valid.map(x=>x.duration/60);
+  const ys = valid.map(x=>x.energy);
+
+  let minX = Math.max(0,Math.min(...xs)*0.85);
+  let maxX = Math.max(...xs)*1.15;
+  let minY = Math.max(0,Math.min(...ys)*0.85);
+  let maxY = Math.max(...ys)*1.15;
+
+  if(maxX===minX) maxX=minX+1;
+  if(maxY===minY) maxY=minY+1;
+
+  const xPos = v =>
+    L+((v-minX)/(maxX-minX))*plotW;
+
+  const yPos = v =>
+    T+plotH-((v-minY)/(maxY-minY))*plotH;
+
+  const grid = Array.from({length:5},(_,i)=>{
+    const x=L+(plotW/4)*i;
+    const y=T+(plotH/4)*i;
+    const xv=minX+((maxX-minX)/4)*i;
+    const yv=maxY-((maxY-minY)/4)*i;
+
+    return `
+      <line x1="${L}" y1="${y}" x2="${W-R}" y2="${y}"
+        stroke="currentColor" opacity=".12"/>
+      <text x="${x}" y="${H-B+22}"
+        text-anchor="middle" font-size="11"
+        fill="currentColor">${xv.toFixed(1)}</text>
+      <text x="${L-10}" y="${y+4}"
+        text-anchor="end" font-size="11"
+        fill="currentColor">${yv.toFixed(1)}</text>
+    `;
+  }).join('');
+
+  const points=valid.map(x=>{
+    const cx=xPos(x.duration/60);
+    const cy=yPos(x.energy);
+
+    return `
+      <circle cx="${cx}" cy="${cy}" r="7"
+        fill="#d69a27" stroke="white" stroke-width="2"/>
+      <text x="${cx+10}" y="${cy-10}"
+        font-size="12" font-weight="bold"
+        fill="currentColor">B${x.no}</text>
+    `;
+  }).join('');
+
+  return `
+    <div style="width:100%;overflow-x:auto">
+      <svg viewBox="0 0 ${W} ${H}"
+        style="width:100%;min-width:320px;height:auto"
+        role="img"
+        aria-label="Grafik hubungan durasi produksi dan energi listrik">
+
+        ${grid}
+
+        <line x1="${L}" y1="${T}"
+          x2="${L}" y2="${T+plotH}"
+          stroke="currentColor" opacity=".6"/>
+
+        <line x1="${L}" y1="${T+plotH}"
+          x2="${W-R}" y2="${T+plotH}"
+          stroke="currentColor" opacity=".6"/>
+
+        ${points}
+
+        <text x="${L+plotW/2}" y="${H-12}"
+          text-anchor="middle" font-size="12"
+          fill="currentColor">
+          Durasi Operasi (jam)
+        </text>
+
+        <text transform="translate(17 ${T+plotH/2}) rotate(-90)"
+          text-anchor="middle" font-size="12"
+          fill="currentColor">
+          Energi Listrik (kWh)
+        </text>
+      </svg>
+    </div>
+
+    <div class="sub" style="margin-top:10px">
+      Setiap titik menunjukkan konsumsi energi listrik
+      terhadap durasi operasi pada satu batch produksi.
+    </div>
+  `;
+}
+
+function energyPowerEvaluation(data){
+  const valid = data.filter(x =>
+    x.energy > 0 &&
+    x.duration > 0 &&
+    x.output > 0
+  );
+
+  if(!valid.length){
+    return `
+      <div class="notice">
+        Data energi dan durasi belum tersedia untuk evaluasi daya.
+      </div>
+    `;
+  }
+
+  const totalEnergy = valid.reduce(
+    (sum,x)=>sum+x.energy,0
+  );
+
+  const totalHours = valid.reduce(
+    (sum,x)=>sum+x.duration/60,0
+  );
+
+  const weightedPower =
+    totalHours > 0 ? totalEnergy/totalHours : 0;
+
+  const highestPower = Math.max(
+    ...valid.map(x=>x.energy/(x.duration/60))
+  );
+
+  const lowestPower = Math.min(
+    ...valid.map(x=>x.energy/(x.duration/60))
+  );
+
+  return `
+    <div style="display:grid;gap:12px">
+
+      <div class="notice">
+        <div class="row">
+          <span>Total energi batch valid</span>
+          <b>${totalEnergy.toFixed(2)} kWh</b>
+        </div>
+
+        <div class="row">
+          <span>Total durasi operasi</span>
+          <b>${totalHours.toFixed(2)} jam</b>
+        </div>
+
+        <div class="row">
+          <span>Daya rata-rata tertimbang</span>
+          <b>${weightedPower.toFixed(2)} kW</b>
+        </div>
+
+        <div class="row">
+          <span>Daya rata-rata tertinggi</span>
+          <b>${highestPower.toFixed(2)} kW</b>
+        </div>
+
+        <div class="row">
+          <span>Daya rata-rata terendah</span>
+          <b>${lowestPower.toFixed(2)} kW</b>
+        </div>
+      </div>
+
+      <div class="sub">
+        Daya rata-rata tertimbang dihitung dari total
+        energi seluruh batch dibagi total waktu operasi.
+        Nilai ini merupakan daya rata-rata selama periode
+        operasi yang tercatat, bukan daya puncak mesin.
+      </div>
+
+    </div>
+  `;
+}
+
 function analysis(){
 
   const D=productionMetrics();
@@ -3390,11 +4297,57 @@ function analysis(){
       'productivity'
     );
 
-  const avgEnergy=
-    metricAverage(
-      D.filter(x=>x.specificEnergy!==null),
-      'specificEnergy'
-    );
+  // Batch yang memiliki catatan energi valid
+ 
+  // =====================================
+  // ANALISIS ENERGI PRODUKSI
+  // =====================================
+
+  // Batch dengan data energi dan hasil valid
+  const energyBatches = D.filter(
+    x => x.energy > 0 && x.output > 0
+  );
+
+  // Total energi seluruh batch (kWh)
+  const totalEnergy = energyBatches.reduce(
+    (total, x) => total + x.energy,
+    0
+  );
+
+  // Total hasil produksi dari batch berenergi (kg)
+  const totalEnergyOutput = energyBatches.reduce(
+    (total, x) => total + x.output,
+    0
+  );
+
+  // Energi spesifik gabungan (kWh/kg)
+  const avgEnergy =
+    totalEnergyOutput > 0
+      ? totalEnergy / totalEnergyOutput
+      : null;
+
+  // Batch dengan energi dan durasi valid
+  const powerBatches = energyBatches.filter(
+    x => x.duration > 0
+  );
+
+  // Total energi dari batch berdurasi valid
+  const powerEnergy = powerBatches.reduce(
+    (total, x) => total + x.energy,
+    0
+  );
+
+  // Total waktu operasi (jam)
+  const totalOperatingHours = powerBatches.reduce(
+    (total, x) => total + x.duration / 60,
+    0
+  );
+
+  // Daya rata-rata (kW)
+  const avgPower =
+    totalOperatingHours > 0
+      ? powerEnergy / totalOperatingHours
+      : null;
 
   const yieldStatus=
     avgYield===null
@@ -3475,6 +4428,35 @@ function analysis(){
           <div class="note">
             kWh/kg produk
           </div>
+
+        <!-- TOTAL ENERGI -->
+        <div class="kpi">
+          <div class="lbl">
+            Total Energi
+          </div>
+          <div class="val">
+            ${totalEnergy.toFixed(2)}
+          </div>
+          <div class="note">
+            kWh seluruh batch
+          </div>
+        </div>
+
+        <!-- DAYA RATA-RATA -->
+        <div class="kpi">
+          <div class="lbl">
+            Daya Rata-rata
+          </div>
+          <div class="val">
+            ${avgPower!==null
+              ?avgPower.toFixed(2)
+              :'-'}
+          </div>
+          <div class="note">
+            kW selama proses produksi
+          </div>
+        </div>
+
         </div>
       </div>
       <!-- =============================
@@ -3656,10 +4638,138 @@ function analysis(){
           )
         }
 
+      
       </div>
-            <!-- =============================
+
+      <!-- =============================
+           PERBANDINGAN SEC ANTAR-BATCH
+           ============================= -->
+
+      <div class="sec-head">
+        <h2>Perbandingan Energi Antar-Batch</h2>
+      </div>
+
+      <div class="card tech-chart-card">
+
+        <div class="tech-chart-head">
+          <div>
+            <b>Konsumsi Energi Spesifik</b>
+            <div class="sub">
+              Perbandingan kebutuhan energi listrik
+              untuk menghasilkan setiap kilogram produk.
+            </div>
+          </div>
+        </div>
+
+        ${energyBatchComparison(D)}
+
+      </div>
+
+<!-- =============================
+     EVALUASI EFISIENSI ENERGI
+     ============================= -->
+<div class="sec-head">
+  <h2>Evaluasi Efisiensi Energi</h2>
+</div>
+
+<div class="card tech-chart-card">
+  <div class="tech-chart-head">
+    <div>
+      <b>Analisis Perubahan SEC</b>
+      <div class="sub">
+        Evaluasi perubahan kebutuhan energi listrik
+        per kilogram produk antar-batch.
+      </div>
+    </div>
+  </div>
+
+  ${energyEvaluation(D)}
+</div>
+
+<!-- =============================
+     ANALISIS ENERGI DAN PRODUKTIVITAS
+     ============================= -->
+<div class="sec-head">
+  <h2>Analisis Energi dan Produktivitas</h2>
+</div>
+
+<div class="card tech-chart-card">
+  <div class="tech-chart-head">
+    <div>
+      <b>Hubungan Konsumsi Energi dengan Output Produksi</b>
+      <div class="sub">
+        Perhitungan daya rata-rata, produktivitas,
+        durasi operasi, dan energi spesifik setiap batch.
+      </div>
+    </div>
+  </div>
+
+  ${energyProductivityAnalysis(D)}
+</div>
+
+<!-- GRAFIK HUBUNGAN PRODUKTIVITAS DAN SEC -->
+<div class="sec-head">
+  <h2>Hubungan Produktivitas dan Energi Spesifik</h2>
+</div>
+
+<div class="card tech-chart-card">
+  <div class="tech-chart-head">
+    <div>
+      <b>Scatter Plot Produktivitas terhadap SEC</b>
+      <div class="sub">
+        Analisis hubungan laju produksi dengan kebutuhan
+        energi listrik spesifik setiap batch.
+      </div>
+    </div>
+  </div>
+
+  ${energyProductivitySECChart(D)}
+</div>
+
+<!-- GRAFIK DURASI DAN ENERGI -->
+<div class="sec-head">
+  <h2>Hubungan Durasi dan Konsumsi Energi</h2>
+</div>
+
+<div class="card tech-chart-card">
+  <div class="tech-chart-head">
+    <div>
+      <b>Scatter Plot Durasi terhadap Energi Listrik</b>
+      <div class="sub">
+        Analisis hubungan lama operasi dengan total
+        konsumsi energi listrik setiap batch.
+      </div>
+    </div>
+  </div>
+
+  ${energyDurationChart(D)}
+</div>
+
+<!-- EVALUASI DAYA LISTRIK -->
+<div class="sec-head">
+  <h2>Evaluasi Daya Listrik Produksi</h2>
+</div>
+
+<div class="card tech-chart-card">
+  <div class="tech-chart-head">
+    <div>
+      <b>Analisis Penggunaan Daya Listrik</b>
+      <div class="sub">
+        Evaluasi kebutuhan daya rata-rata berdasarkan
+        energi dan durasi operasi setiap batch.
+      </div>
+    </div>
+  </div>
+
+  ${energyPowerEvaluation(D)}
+</div>
+
+
+
+      <!-- =============================
            TABEL BATCH
            ============================= -->
+
       <div class="sec-head">
         <h2>Data Antar-Batch</h2>
       </div>
@@ -3734,6 +4844,7 @@ function analysis(){
   `;
 
   }
+  
 
 function prodSettings(){
   return `
@@ -4519,8 +5630,9 @@ if(cust && !CUST_VIEWS.includes(view)){
   view='shop';
 }
   const pages={
-    home,orders,products,prod,analysis,'prod-settings':prodSettings,more,add,akun,
-    akuntansi:AUI.render,shop,cart,myorders
+    home,orders,products,prod,analysis,'prod-settings':prodSettings,
+more,add,akun,plts:pltsMonitoring,
+akuntansi:AUI.render,shop,cart,myorders
   };
   $('#app').innerHTML=(pages[view]||(cust?shop:home))();
   if(view==='prod')calc();
@@ -4562,6 +5674,25 @@ nav.innerHTML=items.map(([k,i,l])=>
 document.addEventListener('click',e=>{
   const g=a=>e.target.closest('['+a+']');
   let el;
+    if(el=g('data-plts-update')){
+    const input=document.getElementById('plts-sim-power');
+
+    const value=Number(input?.value);
+
+    if(
+      !input ||
+      input.value.trim()==='' ||
+      !Number.isFinite(value) ||
+      value<0 ||
+      value>100
+    ){
+      toast('Masukkan daya PLTS antara 0 sampai 100 kW.');
+      return;
+    }
+
+    PLTS_SIM.pvPowerKw=value;
+    return render();
+  }
 
   if(el=g('data-qa')){
     const act=el.dataset.qa;
