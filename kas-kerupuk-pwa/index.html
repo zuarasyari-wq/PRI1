@@ -1996,9 +1996,506 @@ function more(){
    Prototype sementara, belum terhubung hardware
 ========================================== */
 
-let PLTS_SIM = {
-  pvPowerKw: 2.4
+let PLTS_SIM = { pvPowerKw: 2.4 };
+
+// DATA SIMULASI REAL-TIME PLTS
+let PLTS_LIVE = {
+  // Data keluaran PLTS
+  powerKw: 2.4,
+  voltage: 220,
+  current: 10.9,
+  energyKwh: 0,
+
+  // Data beban listrik
+  fridgePowerKw: 0.06,
+  cutterPowerKw: 0,
+
+  // Pembagian sumber energi
+  loadPowerKw: 0.06,
+  pvUsedPowerKw: 0,
+  plnPowerKw: 0,
+  surplusPowerKw: 0,
+
+  // Akumulasi energi
+  pvGeneratedKwh: 0,
+  pvUsedKwh: 0,
+  plnUsedKwh: 0,
+  loadEnergyKwh: 0,
+  surplusEnergyKwh: 0,
+
+  lastUpdate: Date.now()
 };
+
+// Kondisi awal: standby
+let PLTS_MODE = 'standby';
+
+let PLTS_LIVE_TIMER = null;
+let PLTS_LIVE_LAST = Date.now();
+
+
+function pltsPowerProfileChart(avgPower,hours){
+
+  const factors = [0.25,0.50,0.80,1.15,1.20,0.80,0.30];
+
+  const mean = (
+    factors[0]/2 +
+    factors.slice(1,-1).reduce((a,b)=>a+b,0) +
+    factors[factors.length-1]/2
+  ) / (factors.length-1);
+
+  const values = factors.map(v=>v/mean*avgPower);
+
+  const W=640,H=300,L=65,R=25,T=25,B=55;
+  const plotW=W-L-R;
+  const plotH=H-T-B;
+  const maxY=Math.max(...values)*1.2;
+
+  const xPos=i=>L+(i/(values.length-1))*plotW;
+  const yPos=v=>T+plotH-(v/maxY)*plotH;
+
+  const coords=values.map((v,i)=>`${xPos(i)},${yPos(v)}`).join(' ');
+
+  const grid=Array.from({length:5},(_,i)=>{
+    const y=T+(plotH/4)*i;
+    const value=maxY-(maxY/4)*i;
+
+    return `
+      <line x1="${L}" y1="${y}" x2="${W-R}" y2="${y}"
+        stroke="currentColor" opacity=".12"/>
+      <text x="${L-9}" y="${y+4}" text-anchor="end"
+        font-size="11" fill="currentColor">
+        ${value.toFixed(1)}
+      </text>
+    `;
+  }).join('');
+
+  const points=values.map((v,i)=>`
+    <circle cx="${xPos(i)}" cy="${yPos(v)}" r="5"
+      fill="#239879" stroke="white" stroke-width="2"/>
+    <text x="${xPos(i)}" y="${H-B+20}"
+      text-anchor="middle" font-size="11" fill="currentColor">
+      ${(hours*i/(values.length-1)).toFixed(1)}
+    </text>
+  `).join('');
+
+  return `
+    <div style="width:100%;overflow-x:auto">
+      <svg viewBox="0 0 ${W} ${H}"
+        style="width:100%;min-width:320px;height:auto">
+
+        ${grid}
+
+        <polyline points="${coords}"
+          fill="none" stroke="#239879"
+          stroke-width="3"
+          stroke-linecap="round"
+          stroke-linejoin="round"/>
+
+        ${points}
+
+        <line x1="${L}" y1="${T}"
+          x2="${L}" y2="${T+plotH}"
+          stroke="currentColor" opacity=".6"/>
+
+        <line x1="${L}" y1="${T+plotH}"
+          x2="${W-R}" y2="${T+plotH}"
+          stroke="currentColor" opacity=".6"/>
+
+        <text x="${L+plotW/2}" y="${H-8}"
+          text-anchor="middle" font-size="12"
+          fill="currentColor">
+          Waktu Operasi (jam)
+        </text>
+
+        <text transform="translate(15 ${T+plotH/2}) rotate(-90)"
+          text-anchor="middle" font-size="12"
+          fill="currentColor">
+          Daya PLTS (kW)
+        </text>
+      </svg>
+    </div>
+
+    <div class="sub" style="margin-top:8px">
+      Profil daya ilustratif dengan variasi keluaran
+      selama proses produksi. Rata-rata daya mengikuti
+      parameter simulasi yang dimasukkan.
+    </div>
+  `;
+}
+
+function pltsBatchHistory(data,avgPower){
+
+  const valid=data
+    .filter(x=>
+      x.energy>0 &&
+      x.output>0 &&
+      x.duration>0
+    )
+    .slice()
+    .reverse();
+
+  if(!valid.length){
+    return `
+      <div class="notice">
+        Belum tersedia data batch untuk riwayat energi.
+      </div>
+    `;
+  }
+
+  return `
+    <div style="display:grid;gap:12px">
+
+      ${valid.map(x=>{
+
+        const hours=x.duration/60;
+        const pvEnergy=avgPower*hours;
+        const pvUsed=Math.min(pvEnergy,x.energy);
+        const gridEnergy=Math.max(x.energy-pvUsed,0);
+        const contribution=x.energy>0
+          ?pvUsed/x.energy*100
+          :0;
+
+        return `
+          <div class="notice">
+
+            <b>Batch B${x.no} — ${x.date}</b>
+
+            <div class="row">
+              <span>Energi produksi</span>
+              <b>${x.energy.toFixed(2)} kWh</b>
+            </div>
+
+            <div class="row">
+              <span>Estimasi energi PLTS</span>
+              <b>${pvEnergy.toFixed(2)} kWh</b>
+            </div>
+
+            <div class="row">
+              <span>Estimasi kontribusi PLTS</span>
+              <b>${contribution.toFixed(1)}%</b>
+            </div>
+
+            <div class="row">
+              <span>Estimasi energi sumber lain</span>
+              <b>${gridEnergy.toFixed(2)} kWh</b>
+            </div>
+
+          </div>
+        `;
+      }).join('')}
+
+    </div>
+
+    <div class="sub" style="margin-top:10px">
+      Seluruh riwayat merupakan estimasi menggunakan
+      parameter daya rata-rata simulasi saat ini.
+      Nilai tersebut bukan rekaman historis keluaran PLTS.
+    </div>
+  `;
+}
+
+
+function pltsSourceComparison(pvUsed, gridEnergy, loadEnergy){
+  const total = Number(loadEnergy) || 0;
+  const pv = Number(pvUsed) || 0;
+  const pln = Number(gridEnergy) || 0;
+
+  const pvPercent = total > 0 ? (pv / total) * 100 : 0;
+  const plnPercent = total > 0 ? (pln / total) * 100 : 0;
+
+  return `
+    <div class="grid grid-2">
+      <div class="card">
+        <div class="sub">Energi PLTS dimanfaatkan</div>
+        <div style="font-size:26px;font-weight:800;color:#16a34a">
+          ${pv.toFixed(2)} kWh
+        </div>
+        <div class="sub">${pvPercent.toFixed(1)}% dari kebutuhan</div>
+      </div>
+
+      <div class="card">
+        <div class="sub">Energi PLN digunakan</div>
+        <div style="font-size:26px;font-weight:800;color:#3b82f6">
+          ${pln.toFixed(2)} kWh
+        </div>
+        <div class="sub">${plnPercent.toFixed(1)}% dari kebutuhan</div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:12px">
+      <b>Komposisi Sumber Energi</b>
+      <div style="display:flex;height:18px;border-radius:20px;
+        overflow:hidden;background:#e5e7eb;margin-top:12px">
+        <div style="width:${pvPercent}%;background:#16a34a"></div>
+        <div style="width:${plnPercent}%;background:#3b82f6"></div>
+      </div>
+      <div class="row" style="justify-content:space-between;margin-top:10px">
+        <span style="color:#16a34a;font-size:12px">
+          PLTS ${pvPercent.toFixed(1)}%
+        </span>
+        <span style="color:#3b82f6;font-size:12px">
+          PLN ${plnPercent.toFixed(1)}%
+        </span>
+      </div>
+      <hr>
+      <div class="row" style="justify-content:space-between">
+        <span class="sub">Total energi produksi</span>
+        <b>${total.toFixed(2)} kWh</b>
+      </div>
+    </div>
+  `;
+}
+
+function pltsSourceHistory(data, avgPower){
+  const rows = (data || [])
+    .filter(x => x.energy > 0 && x.duration > 0 && x.output > 0)
+    .slice()
+    .reverse();
+
+  if(!rows.length){
+    return `<div class="sub">Belum ada data produksi yang dapat dibandingkan.</div>`;
+  }
+
+  return `
+    <div style="overflow-x:auto">
+      <table style="width:100%;border-collapse:collapse;font-size:13px">
+        <thead>
+          <tr style="text-align:left;border-bottom:1px solid #d8c9aa">
+            <th style="padding:10px 6px">Batch</th>
+            <th style="padding:10px 6px">Total</th>
+            <th style="padding:10px 6px;color:#16a34a">PLTS</th>
+            <th style="padding:10px 6px;color:#3b82f6">PLN</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows.map(x => {
+            const total = Number(x.energy);
+            const hours = Number(x.duration) / 60;
+            const pv = Math.min(Number(avgPower) * hours, total);
+            const pln = Math.max(total - pv, 0);
+            const pvPct = total > 0 ? pv / total * 100 : 0;
+            const plnPct = total > 0 ? pln / total * 100 : 0;
+
+            return `
+              <tr style="border-bottom:1px solid #e8dcc5">
+                <td style="padding:10px 6px">
+                  <b>${Accounting.escape(String(x.no ?? '-'))}</b>
+                  <div class="sub">${Accounting.escape(String(x.date ?? '-'))}</div>
+                </td>
+                <td style="padding:10px 6px;white-space:nowrap">
+                  ${total.toFixed(2)} kWh
+                </td>
+                <td style="padding:10px 6px;color:#16a34a">
+                  <b>${pv.toFixed(2)}</b>
+                  <div class="sub">${pvPct.toFixed(1)}%</div>
+                </td>
+                <td style="padding:10px 6px;color:#3b82f6">
+                  <b>${pln.toFixed(2)}</b>
+                  <div class="sub">${plnPct.toFixed(1)}%</div>
+                </td>
+              </tr>
+            `;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>
+    <div class="sub" style="margin-top:12px">
+      Data PLTS dan PLN pada riwayat ini merupakan estimasi simulasi
+      menggunakan daya rata-rata PLTS yang sedang diatur.
+      Bukan hasil pengukuran historis.
+    </div>
+  `;
+}
+
+function pltsInstallationStatus(){
+  return `
+    <div class="sec-head">
+      <h2>Status Instalasi PLTS</h2>
+    </div>
+
+    <div class="card tech-chart-card">
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <b>Instalasi PLTS Olikans</b>
+        <span style="color:#16a34a;font-size:12px;font-weight:700">
+          TERPASANG
+        </span>
+      </div>
+
+      <div style="margin-top:14px">
+        <div class="row" style="justify-content:space-between">
+          <span class="sub">Kondisi baterai</span>
+          <b style="color:#d97706">Dalam perbaikan</b>
+        </div>
+
+        <div class="row" style="justify-content:space-between;margin-top:12px">
+          <span class="sub">Jenis konfigurasi PLTS</span>
+          <b>Belum diketahui</b>
+        </div>
+
+        <div class="row" style="justify-content:space-between;margin-top:12px">
+          <span class="sub">Spesifikasi inverter</span>
+          <b>Belum diketahui</b>
+        </div>
+
+        <div class="row" style="justify-content:space-between;margin-top:12px">
+          <span class="sub">Pengukuran daya aktual</span>
+          <b style="color:#d97706">Belum dilakukan</b>
+        </div>
+      </div>
+
+      <div style="margin-top:14px;padding:12px;border-radius:10px;
+        background:rgba(217,119,6,.10);font-size:12px;line-height:1.6">
+        Data teknis PLTS masih dalam tahap pendataan.
+        Nilai daya dan energi pada dashboard saat ini merupakan
+        simulasi, bukan hasil pengukuran aktual.
+      </div>
+    </div>
+  `;
+}
+
+function pltsLiveSourceCards(){
+
+  const pv = PLTS_LIVE;
+
+  const fmt = value => Number(value || 0).toFixed(3);
+
+  const modeLabel = PLTS_MODE === 'standby'
+    ? 'Standby'
+    : 'Produksi';
+
+  const modeColor = PLTS_MODE === 'standby'
+    ? '#64748b'
+    : '#15803d';
+
+  return `
+    <div style="
+      background:#f8fafc;
+      border:1px solid #e2e8f0;
+      border-radius:14px;
+      padding:16px;
+      margin:16px 0;
+    ">
+
+      <div style="
+        display:flex;
+        justify-content:space-between;
+        align-items:center;
+        flex-wrap:wrap;
+        gap:10px;
+      ">
+        <div>
+          <div style="font-size:17px;font-weight:700;">
+            Distribusi Energi Listrik
+          </div>
+          <div style="font-size:12px;color:#64748b;">
+            Simulasi real-time PLTS dan PLN
+          </div>
+        </div>
+
+        <span style="
+          background:#e2e8f0;
+          color:${modeColor};
+          padding:6px 12px;
+          border-radius:20px;
+          font-size:12px;
+          font-weight:700;
+        ">
+          MODE ${modeLabel.toUpperCase()}
+        </span>
+      </div>
+
+      <div style="
+        display:flex;
+        gap:8px;
+        margin-top:14px;
+        flex-wrap:wrap;
+      ">
+        <button type="button" data-plts-mode="standby"
+          style="padding:9px 14px;border:0;border-radius:8px;
+          background:${PLTS_MODE === 'standby' ? '#1d6b75' : '#e2e8f0'};
+          color:${PLTS_MODE === 'standby' ? 'white' : '#334155'};
+          cursor:pointer;">
+          Standby
+        </button>
+
+        <button type="button" data-plts-mode="produksi"
+          style="padding:9px 14px;border:0;border-radius:8px;
+          background:${PLTS_MODE === 'produksi' ? '#1d6b75' : '#e2e8f0'};
+          color:${PLTS_MODE === 'produksi' ? 'white' : '#334155'};
+          cursor:pointer;">
+          Produksi
+        </button>
+      </div>
+
+      <div style="
+        display:grid;
+        grid-template-columns:repeat(auto-fit,minmax(145px,1fr));
+        gap:10px;
+        margin-top:16px;
+      ">
+
+        <div style="background:white;padding:13px;border-radius:10px;">
+          <div style="font-size:12px;color:#64748b;">Daya PLTS terpakai</div>
+          <div style="font-size:22px;font-weight:700;color:#15803d;">
+            ${fmt(pv.pvUsedPowerKw)} kW
+          </div>
+          <div style="font-size:12px;color:#64748b;">
+            ${fmt(pv.pvUsedKwh)} kWh
+          </div>
+        </div>
+
+        <div style="background:white;padding:13px;border-radius:10px;">
+          <div style="font-size:12px;color:#64748b;">Daya dari PLN</div>
+          <div style="font-size:22px;font-weight:700;color:#2563eb;">
+            ${fmt(pv.plnPowerKw)} kW
+          </div>
+          <div style="font-size:12px;color:#64748b;">
+            ${fmt(pv.plnUsedKwh)} kWh
+          </div>
+        </div>
+
+        <div style="background:white;padding:13px;border-radius:10px;">
+          <div style="font-size:12px;color:#64748b;">Total beban</div>
+          <div style="font-size:22px;font-weight:700;">
+            ${fmt(pv.loadPowerKw)} kW
+          </div>
+          <div style="font-size:12px;color:#64748b;">
+            ${fmt(pv.loadEnergyKwh)} kWh
+          </div>
+        </div>
+
+        <div style="background:white;padding:13px;border-radius:10px;">
+          <div style="font-size:12px;color:#64748b;">Surplus PLTS</div>
+          <div style="font-size:22px;font-weight:700;color:#d97706;">
+            ${fmt(pv.surplusPowerKw)} kW
+          </div>
+          <div style="font-size:12px;color:#64748b;">
+            ${fmt(pv.surplusEnergyKwh)} kWh
+          </div>
+        </div>
+
+      </div>
+
+      <div style="
+        margin-top:14px;
+        padding:12px;
+        background:#ecfdf5;
+        border-radius:9px;
+        font-size:12px;
+        color:#166534;
+      ">
+        Beban lemari pendingin: ${fmt(pv.fridgePowerKw)} kW |
+        Beban mesin pemotong: ${fmt(pv.cutterPowerKw)} kW
+      </div>
+
+      <div style="font-size:11px;color:#64748b;margin-top:10px;">
+        Data merupakan simulasi, bukan hasil pengukuran meter listrik.
+        Energi surplus belum diasumsikan tersimpan di baterai atau diekspor ke PLN.
+      </div>
+
+    </div>
+  `;
+}
 
 function pltsMonitoring(){
 
@@ -2023,12 +2520,107 @@ function pltsMonitoring(){
     ? valid[valid.length-1]
     : null;
 
+    // MONITORING LIVE TETAP BERJALAN MESKIPUN
+  // BELUM ADA DATA BATCH PRODUKSI
+
   if(!batch){
+
+    const power = PLTS_LIVE.powerKw;
+    const voltage = PLTS_LIVE.voltage;
+    const current = PLTS_LIVE.current;
+    const energy = PLTS_LIVE.energyKwh;
+
+    const lastUpdate = new Date(
+      PLTS_LIVE.lastUpdate
+    ).toLocaleTimeString('id-ID');
+
     return `
-      <h1>Monitoring PLTS Olikans</h1>
-      <div class="notice">
-        MODE SIMULASI — Belum tersedia data energi
-        dan durasi produksi untuk menghitung kebutuhan listrik.
+      <div class="tech-analysis">
+
+        <h1>Monitoring PLTS Olikans</h1>
+
+        <div class="notice">
+          <b>SIMULASI LIVE</b><br>
+          Data diperbarui otomatis setiap 2 detik.
+          Seluruh nilai merupakan data dummy,
+          bukan pengukuran aktual.
+        </div>
+
+        <div class="sec-head">
+          <h2>Parameter Kelistrikan PLTS</h2>
+        </div>
+
+        <div class="kpis">
+
+          <div class="kpi">
+            <div class="lbl">Daya PLTS</div>
+            <div class="val">${power.toFixed(2)}</div>
+            <div class="note">kW</div>
+          </div>
+
+          <div class="kpi">
+            <div class="lbl">Tegangan</div>
+            <div class="val">${voltage.toFixed(1)}</div>
+            <div class="note">Volt</div>
+          </div>
+
+          <div class="kpi">
+            <div class="lbl">Arus</div>
+            <div class="val">${current.toFixed(2)}</div>
+            <div class="note">Ampere — estimasi</div>
+          </div>
+
+          <div class="kpi">
+            <div class="lbl">Energi PLTS</div>
+            <div class="val">${energy.toFixed(4)}</div>
+            <div class="note">kWh — akumulasi simulasi</div>
+          </div>
+
+        </div>
+
+        <div class="card">
+          <b>Status Monitoring</b>
+          <div class="row">
+            <span>Status sistem</span>
+            <b style="color:var(--sea)">LIVE SIMULATION</b>
+          </div>
+          <div class="row">
+            <span>Pembaruan terakhir</span>
+            <b>${lastUpdate}</b>
+          </div>
+          <div class="row">
+            <span>Data produksi</span>
+            <b>Belum tersedia</b>
+          </div>
+        </div>
+
+        <div class="card">
+          <b>Parameter Daya Simulasi</b>
+
+          <label for="plts-sim-power">
+            Daya keluaran rata-rata (kW)
+          </label>
+
+          <input
+            id="plts-sim-power"
+            type="number"
+            min="0"
+            max="100"
+            step="0.1"
+            value="${PLTS_SIM.pvPowerKw}"
+          >
+
+          <button class="btn" data-plts-update>
+            Ubah Daya Simulasi
+          </button>
+        </div>
+        ${pltsLiveSourceCards()}
+        <div class="notice">
+          Analisis kontribusi PLTS, energi PLN,
+          dan SEC produksi akan tersedia setelah
+          data energi dan durasi batch produksi tercatat.
+        </div>
+
       </div>
     `;
   }
@@ -2093,7 +2685,7 @@ function pltsMonitoring(){
           Hitung Ulang Simulasi
         </button>
       </div>
-
+      ${pltsLiveSourceCards()}
       <!-- INDIKATOR PLTS -->
       <div class="sec-head">
         <h2>Indikator Energi</h2>
@@ -2192,6 +2784,79 @@ function pltsMonitoring(){
         </div>
 
       </div>
+
+${pltsInstallationStatus()}
+<!-- PERBANDINGAN SUMBER ENERGI -->
+<div class="sec-head">
+  <h2>Perbandingan Pemakaian Energi</h2>
+</div>
+
+<div class="card tech-chart-card">
+  <div class="tech-chart-head">
+    <div>
+      <b>Kontribusi PLTS dan PLN</b>
+      <div class="sub">
+        Perbandingan energi listrik PLTS dan PLN berdasarkan simulasi.
+Belum menggunakan data pengukuran aktual.
+      </div>
+    </div>
+  </div>
+  ${pltsSourceComparison(pvUsed,gridEnergy,loadEnergy)}
+</div>
+
+<!-- RIWAYAT PERBANDINGAN PLTS DAN PLN -->
+<div class="sec-head">
+  <h2>Riwayat Pemakaian Energi</h2>
+</div>
+
+<div class="card tech-chart-card">
+  <div class="tech-chart-head">
+    <div>
+      <b>Perbandingan Energi per Batch Produksi</b>
+      <div class="sub">
+        Rincian penggunaan energi dari PLTS dan PLN
+        untuk setiap batch.
+      </div>
+    </div>
+  </div>
+  ${pltsSourceHistory(D,PLTS_SIM.pvPowerKw)}
+</div>
+
+<!-- PROFIL DAYA PLTS -->
+<div class="sec-head">
+  <h2>Profil Daya PLTS</h2>
+</div>
+
+<div class="card tech-chart-card">
+  <div class="tech-chart-head">
+    <div>
+      <b>Grafik Daya terhadap Waktu</b>
+      <div class="sub">
+        Perubahan daya keluaran PLTS selama proses produksi.
+      </div>
+    </div>
+  </div>
+
+  ${pltsPowerProfileChart(pvPower,hours)}
+</div>
+
+<!-- RIWAYAT ESTIMASI ENERGI -->
+<div class="sec-head">
+  <h2>Riwayat Energi PLTS</h2>
+</div>
+
+<div class="card tech-chart-card">
+  <div class="tech-chart-head">
+    <div>
+      <b>Estimasi Kontribusi PLTS per Batch</b>
+      <div class="sub">
+        Perbandingan energi PLTS dan kebutuhan listrik produksi.
+      </div>
+    </div>
+  </div>
+
+  ${pltsBatchHistory(D,pvPower)}
+</div>
 
       <!-- DASAR PERHITUNGAN -->
       <div class="sec-head">
@@ -5617,6 +6282,92 @@ async function checkout(){
   }
 }
 
+function startPLTSLive(){
+
+  if(PLTS_LIVE_TIMER) return;
+
+  PLTS_LIVE_LAST = Date.now();
+
+  PLTS_LIVE_TIMER = setInterval(()=>{
+
+    if(view !== 'plts' || isCust()){
+      clearInterval(PLTS_LIVE_TIMER);
+      PLTS_LIVE_TIMER = null;
+      return;
+    }
+
+    const now = Date.now();
+    const dt = (now - PLTS_LIVE_LAST) / 3600000;
+
+    PLTS_LIVE_LAST = now;
+
+    // 1. SIMULASI KELUARAN PLTS
+    const voltage = 220 + (Math.random() * 6 - 3);
+
+    const basePower = Number(PLTS_SIM.pvPowerKw) || 0;
+    const fluctuation = 0.92 + Math.random() * 0.16;
+    const pvPower = basePower * fluctuation;
+
+    const current = voltage > 0
+      ? (pvPower * 1000) / voltage
+      : 0;
+
+    // 2. BEBAN LISTRIK
+    // Lemari pendingin tetap menyala saat standby
+    const fridgePower = 0.06;
+
+    // Pemotong hanya aktif saat produksi
+    const cutterPower = PLTS_MODE === 'produksi'
+      ? 0.60
+      : 0;
+
+    const loadPower = fridgePower + cutterPower;
+
+    // 3. PEMBAGIAN DAYA PLTS DAN PLN
+    const pvUsed = Math.min(pvPower, loadPower);
+    const plnPower = Math.max(loadPower - pvUsed, 0);
+    const surplusPower = Math.max(pvPower - pvUsed, 0);
+
+    // 4. AKUMULASI ENERGI
+    PLTS_LIVE.pvGeneratedKwh += pvPower * dt;
+    PLTS_LIVE.pvUsedKwh += pvUsed * dt;
+    PLTS_LIVE.plnUsedKwh += plnPower * dt;
+    PLTS_LIVE.loadEnergyKwh += loadPower * dt;
+    PLTS_LIVE.surplusEnergyKwh += surplusPower * dt;
+
+    // 5. SIMPAN DATA TERBARU
+    PLTS_LIVE.powerKw = pvPower;
+    PLTS_LIVE.voltage = voltage;
+    PLTS_LIVE.current = current;
+
+    // Pertahankan nama lama untuk kompatibilitas
+    PLTS_LIVE.energyKwh = PLTS_LIVE.pvGeneratedKwh;
+
+    PLTS_LIVE.fridgePowerKw = fridgePower;
+    PLTS_LIVE.cutterPowerKw = cutterPower;
+    PLTS_LIVE.loadPowerKw = loadPower;
+
+    PLTS_LIVE.pvUsedPowerKw = pvUsed;
+    PLTS_LIVE.plnPowerKw = plnPower;
+    PLTS_LIVE.surplusPowerKw = surplusPower;
+
+    PLTS_LIVE.lastUpdate = now;
+
+    if(document.activeElement?.id !== 'plts-sim-power'){
+      render();
+    }
+
+  },2000);
+}
+
+function stopPLTSLive(){
+
+  if(PLTS_LIVE_TIMER){
+    clearInterval(PLTS_LIVE_TIMER);
+    PLTS_LIVE_TIMER = null;
+  }
+
+}
 /* ===================== RENDER ===================== */
 function render(){
   const y=window.scrollY;
@@ -5628,6 +6379,12 @@ if(cust && !CUST_VIEWS.includes(view)){
   view='akun';
 }else if(!DB.user && DB.on && !['shop','cart','akun'].includes(view)){
   view='shop';
+}
+// Pengaturan siklus monitoring PLTS
+if(view === 'plts' && !isCust()){
+  startPLTSLive();
+}else{
+  stopPLTSLive();
 }
   const pages={
     home,orders,products,prod,analysis,'prod-settings':prodSettings,
@@ -5674,6 +6431,16 @@ nav.innerHTML=items.map(([k,i,l])=>
 document.addEventListener('click',e=>{
   const g=a=>e.target.closest('['+a+']');
   let el;
+  if(el=g('data-plts-mode')){
+  const mode = el.getAttribute('data-plts-mode');
+
+  if(mode === 'standby' || mode === 'produksi'){
+    PLTS_MODE = mode;
+    render();
+  }
+
+  return;
+}
     if(el=g('data-plts-update')){
     const input=document.getElementById('plts-sim-power');
 
@@ -5690,8 +6457,10 @@ document.addEventListener('click',e=>{
       return;
     }
 
-    PLTS_SIM.pvPowerKw=value;
-    return render();
+   PLTS_SIM.pvPowerKw=value;
+PLTS_LIVE.powerKw=value;
+
+return render();
   }
 
   if(el=g('data-qa')){
