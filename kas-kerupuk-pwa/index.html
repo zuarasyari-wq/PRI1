@@ -2029,6 +2029,306 @@ let PLTS_LIVE = {
 // Kondisi awal: standby
 let PLTS_MODE = 'standby';
 
+// KONFIGURASI SIMULASI BIAYA BULANAN OLIKANS
+let PLTS_MONTHLY = {
+  batchKg: 6,
+  productionDays: 8,
+  monthDays: 30,
+
+  // Asumsi peralatan
+  fridgeAveragePowerKw: 0.06,
+  cutterPowerKw: 0.60,
+  cutterHoursPerBatch: 1,
+
+  // Asumsi PLTS dan pola penggunaan
+  equivalentSunHours: 4,
+  daytimeHours: 12,
+
+  // Tarif awal hanya nilai placeholder
+  electricityTariff: 1444.70
+};
+
+
+// FUNGSI PERHITUNGAN BIAYA LISTRIK BULANAN
+function calculatePLTSMonthly(){
+
+  const cfg = PLTS_MONTHLY;
+
+  const productionDays = Math.min(
+    cfg.productionDays,
+    cfg.monthDays
+  );
+
+  const kgPerBatch = cfg.batchKg;
+
+  // Total produksi bulanan
+  const monthlyProductionKg =
+    kgPerBatch * productionDays;
+
+  // Energi freezer selama satu bulan
+  const fridgeDailyEnergy =
+    cfg.fridgeAveragePowerKw * 24;
+
+  const fridgeMonthlyEnergy =
+    fridgeDailyEnergy * cfg.monthDays;
+
+  // Energi freezer pada siang hari
+  const fridgeDayEnergy =
+    cfg.fridgeAveragePowerKw *
+    cfg.daytimeHours *
+    cfg.monthDays;
+
+  // Energi freezer pada malam hari
+  const fridgeNightEnergy =
+    cfg.fridgeAveragePowerKw *
+    (24 - cfg.daytimeHours) *
+    cfg.monthDays;
+
+  // Energi mesin pemotong selama produksi
+  const cutterEnergyPerBatch =
+    cfg.cutterPowerKw * cfg.cutterHoursPerBatch;
+
+  const cutterMonthlyEnergy =
+    cutterEnergyPerBatch * productionDays;
+
+  // Total kebutuhan listrik
+  const daytimeLoad =
+    fridgeDayEnergy + cutterMonthlyEnergy;
+
+  const nightLoad =
+    fridgeNightEnergy;
+
+  const totalLoad =
+    daytimeLoad + nightLoad;
+
+  // Estimasi energi PLTS bulanan
+  const pvDailyEnergy =
+    Number(PLTS_SIM.pvPowerKw || 0) *
+    cfg.equivalentSunHours;
+
+  const pvMonthlyEnergy =
+    pvDailyEnergy * cfg.monthDays;
+
+  // PLTS hanya diperhitungkan memasok beban siang
+  const pvUsed =
+    Math.min(pvMonthlyEnergy, daytimeLoad);
+
+  // PLN memasok beban malam dan kekurangan siang
+  const plnUsed =
+    nightLoad + Math.max(daytimeLoad - pvMonthlyEnergy, 0);
+
+  // Surplus belum diasumsikan tersimpan atau diekspor
+  const surplus =
+    Math.max(pvMonthlyEnergy - daytimeLoad, 0);
+
+  // Estimasi biaya listrik
+  const monthlyCost =
+    plnUsed * cfg.electricityTariff;
+
+  const costPerKg =
+    monthlyProductionKg > 0
+      ? monthlyCost / monthlyProductionKg
+      : 0;
+
+  const energyPerKg =
+    monthlyProductionKg > 0
+      ? totalLoad / monthlyProductionKg
+      : 0;
+
+  return {
+    productionDays,
+    monthlyProductionKg,
+
+    fridgeMonthlyEnergy,
+    cutterMonthlyEnergy,
+
+    daytimeLoad,
+    nightLoad,
+    totalLoad,
+
+    pvMonthlyEnergy,
+    pvUsed,
+    plnUsed,
+    surplus,
+
+    monthlyCost,
+    costPerKg,
+    energyPerKg
+  };
+}
+
+function pltsMonthlyCostCard(){
+
+  const result = calculatePLTSMonthly();
+  const cfg = PLTS_MONTHLY;
+
+  const rupiah = value =>
+    new Intl.NumberFormat('id-ID',{
+      style:'currency',
+      currency:'IDR',
+      maximumFractionDigits:0
+    }).format(value || 0);
+
+  const number = value =>
+    Number(value || 0).toFixed(2);
+
+  return `
+    <div class="card" style="margin-top:18px;">
+
+      <div class="sec-head">
+        <h2>Simulasi Biaya Operasional Bulanan</h2>
+      </div>
+
+      <div class="notice">
+        Simulasi kebutuhan listrik berdasarkan kapasitas
+        produksi dan asumsi beban peralatan.
+        Angka belum berasal dari pengukuran aktual.
+      </div>
+
+      <div style="margin-top:15px;">
+
+        <label for="plts-monthly-kg">
+          Kapasitas produksi per batch
+        </label>
+
+        <select id="plts-monthly-kg"
+          style="width:100%;padding:11px;border:1px solid var(--line);
+          border-radius:8px;margin:6px 0 12px;">
+          <option value="6" ${cfg.batchKg===6?'selected':''}>6 kg</option>
+          <option value="7" ${cfg.batchKg===7?'selected':''}>7 kg</option>
+          <option value="8" ${cfg.batchKg===8?'selected':''}>8 kg</option>
+        </select>
+
+        <label for="plts-monthly-days">
+          Jumlah hari produksi per bulan
+        </label>
+
+        <input id="plts-monthly-days"
+          type="number" min="0" max="30"
+          value="${cfg.productionDays}"
+          style="width:100%;margin:6px 0 12px;">
+
+        <label for="plts-monthly-hours">
+          Durasi cutter per batch (jam)
+        </label>
+
+        <input id="plts-monthly-hours"
+          type="number" min="0" max="24" step="0.5"
+          value="${cfg.cutterHoursPerBatch}"
+          style="width:100%;margin:6px 0 12px;">
+
+        <label for="plts-monthly-tariff">
+          Tarif listrik PLN (Rp/kWh)
+        </label>
+
+        <input id="plts-monthly-tariff"
+          type="number" min="0" step="0.01"
+          value="${cfg.electricityTariff}"
+          style="width:100%;margin:6px 0 12px;">
+
+        <button class="btn" data-plts-monthly-update>
+          Terapkan Parameter
+        </button>
+
+      </div>
+
+      <div class="sec-head" style="margin-top:20px;">
+        <h2>Hasil Estimasi Bulanan</h2>
+      </div>
+
+      <div class="kpis">
+
+        <div class="kpi">
+          <div class="lbl">Total Produksi</div>
+          <div class="val">${number(result.monthlyProductionKg)}</div>
+          <div class="note">kg/bulan</div>
+        </div>
+
+        <div class="kpi">
+          <div class="lbl">Total Kebutuhan Energi</div>
+          <div class="val">${number(result.totalLoad)}</div>
+          <div class="note">kWh/bulan</div>
+        </div>
+
+        <div class="kpi">
+          <div class="lbl">Energi dari PLTS</div>
+          <div class="val">${number(result.pvUsed)}</div>
+          <div class="note">kWh/bulan</div>
+        </div>
+
+        <div class="kpi">
+          <div class="lbl">Energi dari PLN</div>
+          <div class="val">${number(result.plnUsed)}</div>
+          <div class="note">kWh/bulan</div>
+        </div>
+
+      </div>
+
+      <div class="card" style="margin-top:14px;">
+        <b>Rincian Konsumsi Energi</b>
+
+        <div class="row">
+          <span>Energi freezer</span>
+          <b>${number(result.fridgeMonthlyEnergy)} kWh</b>
+        </div>
+
+        <div class="row">
+          <span>Energi mesin pemotong</span>
+          <b>${number(result.cutterMonthlyEnergy)} kWh</b>
+        </div>
+
+        <div class="row">
+          <span>Beban siang hari</span>
+          <b>${number(result.daytimeLoad)} kWh</b>
+        </div>
+
+        <div class="row">
+          <span>Beban malam hari</span>
+          <b>${number(result.nightLoad)} kWh</b>
+        </div>
+
+        <div class="row">
+          <span>Potensi surplus PLTS</span>
+          <b>${number(result.surplus)} kWh</b>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:14px;background:#eff6ff;">
+        <div style="font-size:13px;color:#1e40af;">
+          Estimasi biaya listrik PLN per bulan
+        </div>
+
+        <div style="font-size:27px;font-weight:800;
+          color:#1d4ed8;margin:6px 0;">
+          ${rupiah(result.monthlyCost)}
+        </div>
+
+        <div class="row">
+          <span>Biaya listrik per kg produk</span>
+          <b>${rupiah(result.costPerKg)}/kg</b>
+        </div>
+
+        <div class="row">
+          <span>Kebutuhan energi per kg</span>
+          <b>${number(result.energyPerKg)} kWh/kg</b>
+        </div>
+      </div>
+
+      <div class="notice" style="margin-top:14px;">
+        <b>Dasar asumsi:</b><br>
+        Freezer rata-rata 60 W dan menyala 24 jam.
+        Cutter 600 W selama durasi yang dipilih.
+        Produksi diasumsikan berlangsung pada siang hari.
+        PLTS diasumsikan menghasilkan energi berdasarkan
+        ${cfg.equivalentSunHours} jam matahari ekuivalen per hari.
+        Surplus belum dihitung sebagai energi tersimpan
+        atau energi ekspor ke PLN.
+      </div>
+
+    </div>
+  `;
+}
+
 let PLTS_LIVE_TIMER = null;
 let PLTS_LIVE_LAST = Date.now();
 
@@ -2615,6 +2915,7 @@ function pltsMonitoring(){
           </button>
         </div>
         ${pltsLiveSourceCards()}
+        ${pltsMonthlyCostCard()}
         <div class="notice">
           Analisis kontribusi PLTS, energi PLN,
           dan SEC produksi akan tersedia setelah
@@ -2686,6 +2987,7 @@ function pltsMonitoring(){
         </button>
       </div>
       ${pltsLiveSourceCards()}
+      ${pltsMonthlyCostCard()}
       <!-- INDIKATOR PLTS -->
       <div class="sec-head">
         <h2>Indikator Energi</h2>
@@ -6353,9 +6655,22 @@ function startPLTSLive(){
 
     PLTS_LIVE.lastUpdate = now;
 
-    if(document.activeElement?.id !== 'plts-sim-power'){
-      render();
-    }
+   const activeId = document.activeElement?.id;
+
+const isEditing = [
+  'plts-sim-power',
+  'plts-monthly-kg',
+  'plts-monthly-days',
+  'plts-monthly-hours',
+  'plts-monthly-tariff'
+].includes(activeId);
+
+const isClickingButton =
+  document.activeElement?.tagName === 'BUTTON';
+
+if(!isEditing && !isClickingButton){
+  render();
+}
 
   },2000);
 }
@@ -6433,6 +6748,52 @@ document.addEventListener('click',e=>{
   let el;
   if(el=g('data-plts-mode')){
   const mode = el.getAttribute('data-plts-mode');
+
+if(el=g('data-plts-monthly-update')){
+
+  const kg = Number(
+    document.getElementById('plts-monthly-kg')?.value
+  );
+
+  const days = Number(
+    document.getElementById('plts-monthly-days')?.value
+  );
+
+  const hours = Number(
+    document.getElementById('plts-monthly-hours')?.value
+  );
+
+  const tariff = Number(
+    document.getElementById('plts-monthly-tariff')?.value
+  );
+
+  if(![6,7,8].includes(kg)){
+    toast('Pilih kapasitas produksi 6, 7, atau 8 kg.');
+    return;
+  }
+
+  if(!Number.isInteger(days) || days < 0 || days > 30){
+    toast('Hari produksi harus antara 0 sampai 30 hari.');
+    return;
+  }
+
+  if(!Number.isFinite(hours) || hours < 0 || hours > 24){
+    toast('Durasi cutter harus antara 0 sampai 24 jam.');
+    return;
+  }
+
+  if(!Number.isFinite(tariff) || tariff < 0){
+    toast('Masukkan tarif listrik yang valid.');
+    return;
+  }
+
+  PLTS_MONTHLY.batchKg = kg;
+  PLTS_MONTHLY.productionDays = days;
+  PLTS_MONTHLY.cutterHoursPerBatch = hours;
+  PLTS_MONTHLY.electricityTariff = tariff;
+
+  return render();
+}
 
   if(mode === 'standby' || mode === 'produksi'){
     PLTS_MODE = mode;
